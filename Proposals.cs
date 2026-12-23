@@ -8,7 +8,7 @@ public sealed record Context(string? Parent = null,string? Incident = null,
     bool ParentChecked = false, bool? DeclaredRepair = null,
     string? Outcome=null, string? Origin=null, string? Capability=null,
     bool? IndependentDelivery=null, bool? HasFunctionalDependency=null, string? AcceptanceRef=null,
-    decimal? ActualMd=null);
+    decimal? ActualMd=null,string? DeclaredKind=null);
 public sealed record MemberEvidence(string Id,long Revision,string Team,Hypothesis[] Quotes,Context? Context);
 public sealed record Finding(Proposal Proposal,MemberEvidence[] Members,string Strength,
     string Completeness,string Priority,string[] Alternatives,string[] Missing,string? Weakest)

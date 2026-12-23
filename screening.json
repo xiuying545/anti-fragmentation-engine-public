@@ -1,9 +1,9 @@
 {
-  "Version": "2.0",
+  "Version": "3.0",
   "Minimum": 3,
   "LinkMinimum": 25,
   "Neighbors": 8,
-  "BatchFragments": 16,
+  "BatchFragments": 4,
   "Parent": 30,
   "Reference": 40,
   "Dependency": 35,
@@ -12,13 +12,242 @@
   "Part": 25,
   "Recent": 5,
   "Rules": [
-    {"Id":"restore","Kind":"Repair","Field":"any","Weight":3,"Terms":["fix","fixes","fixed","bugfix","resolve","repair","restore","修复"]},
-    {"Id":"failure","Kind":"Repair","Field":"any","Weight":5,"Terms":["incorrect","broken","unable to","previously working","regression","crashes","error","无法"]},
-    {"Id":"observed","Kind":"Repair","Field":"body","Weight":4,"Terms":["actual result","expected result"]},
-    {"Id":"new","Kind":"Feature","Field":"any","Weight":6,"Terms":["introduce","introducing","new requirement","add new","new functionality","additional capability","support new","新增"]},
-    {"Id":"implement","Kind":"Feature","Field":"title","Weight":3,"Terms":["implement","create","enable"]},
-    {"Id":"change","Kind":"Enhancement","Field":"any","Weight":4,"Terms":["extend","improve","enhance","modify","扩展"]},
-    {"Id":"maintain","Kind":"Maintenance","Field":"any","Weight":5,"Terms":["upgrade dependency","rotate certificate","cleanup","patch dependency"]},
-    {"Id":"settings","Kind":"Configuration","Field":"any","Weight":4,"Terms":["configure","configuration","parameter","mapping"]}
+    {
+      "Id": "restore",
+      "Kind": "Repair",
+      "Field": "any",
+      "Weight": 2,
+      "Terms": [
+        "fix",
+        "fixes",
+        "fixed",
+        "bugfix",
+        "resolve",
+        "repair",
+        "restore",
+        "修复",
+        "correct",
+        "restoring",
+        "恢复"
+      ]
+    },
+    {
+      "Id": "failure",
+      "Kind": "Repair",
+      "Field": "any",
+      "Weight": 5,
+      "Terms": [
+        "incorrect",
+        "broken",
+        "unable to",
+        "regression",
+        "crashes",
+        "error",
+        "无法",
+        "crash",
+        "exception",
+        "stopped working",
+        "fails",
+        "regressed",
+        "失效",
+        "报错",
+        "broken after",
+        "disappeared"
+      ]
+    },
+    {
+      "Id": "observed",
+      "Kind": "Repair",
+      "Field": "body",
+      "Weight": 1,
+      "Terms": [
+        "actual result",
+        "expected result",
+        "expected",
+        "actual",
+        "预期"
+      ]
+    },
+    {
+      "Id": "new",
+      "Kind": "Feature",
+      "Field": "any",
+      "Weight": 6,
+      "Terms": [
+        "introduce",
+        "introducing",
+        "new requirement",
+        "add new",
+        "new functionality",
+        "additional capability",
+        "support new",
+        "新增",
+        "add a new",
+        "introduce a new",
+        "first time",
+        "首次支持",
+        "增加新",
+        "new feature",
+        "new integration",
+        "bulk upload functionality",
+        "also require",
+        "additionally require",
+        "additionally need",
+        "additional export",
+        "首次增加",
+        "首次提供"
+      ]
+    },
+    {
+      "Id": "implement",
+      "Kind": "Feature",
+      "Field": "title",
+      "Weight": 3,
+      "Terms": [
+        "implement",
+        "create",
+        "enable"
+      ]
+    },
+    {
+      "Id": "change",
+      "Kind": "Enhancement",
+      "Field": "any",
+      "Weight": 4,
+      "Terms": [
+        "extend",
+        "improve",
+        "enhance",
+        "modify",
+        "扩展",
+        "additional search filters",
+        "configurable columns",
+        "enhancement",
+        "extend support",
+        "开放给",
+        "额外支持",
+        "additional validation",
+        "additional filter",
+        "additional filters"
+      ]
+    },
+    {
+      "Id": "maintain",
+      "Kind": "Maintenance",
+      "Field": "any",
+      "Weight": 5,
+      "Terms": [
+        "upgrade dependency",
+        "rotate certificate",
+        "cleanup",
+        "patch dependency",
+        "upgrade framework",
+        "renew ssl certificate",
+        "rotate key",
+        "renew certificate",
+        "dependency upgrade"
+      ]
+    },
+    {
+      "Id": "settings",
+      "Kind": "Configuration",
+      "Field": "any",
+      "Weight": 4,
+      "Terms": [
+        "configure",
+        "configuration",
+        "parameter",
+        "mapping"
+      ]
+    },
+    {
+      "Id": "investigate",
+      "Kind": "Investigation",
+      "Field": "any",
+      "Weight": 5,
+      "Terms": [
+        "investigate",
+        "investigation",
+        "analyze cause",
+        "root cause analysis",
+        "排查"
+      ]
+    },
+    {
+      "Id": "prior",
+      "Kind": "Repair",
+      "Field": "any",
+      "Weight": 8,
+      "Terms": [
+        "worked before",
+        "previously available",
+        "previously supported",
+        "used to work",
+        "restore existing",
+        "之前可",
+        "原本支持",
+        "曾经可以",
+        "previously working",
+        "之前正常",
+        "原本可以"
+      ]
+    },
+    {
+      "Id": "scope",
+      "Kind": "Enhancement",
+      "Field": "any",
+      "Weight": 7,
+      "Terms": [
+        "all users",
+        "another user group",
+        "additional roles",
+        "new channel",
+        "all roles",
+        "全员开放",
+        "所有用户",
+        "扩大权限",
+        "all staff",
+        "all members",
+        "全员",
+        "开放给所有人"
+      ]
+    },
+    {
+      "Id": "requested",
+      "Kind": "Feature",
+      "Field": "any",
+      "Weight": 5,
+      "Terms": [
+        "add support for",
+        "also support",
+        "add export",
+        "additional format",
+        "add an API",
+        "introduce new",
+        "增加支持",
+        "adding new",
+        "adding a new",
+        "add another",
+        "additional capability"
+      ]
+    },
+    {
+      "Id": "impact",
+      "Kind": "Scope",
+      "Field": "any",
+      "Weight": 5,
+      "Terms": [
+        "data migration",
+        "across services",
+        "multiple services",
+        "cross-system",
+        "external integration",
+        "数据迁移",
+        "跨系统",
+        "across multiple services",
+        "database migration",
+        "new integration"
+      ]
+    }
   ]
 }

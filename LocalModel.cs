@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace AntiFragmentation;
 
 // Optional in-process inference. No transport or service configuration.
-public sealed class LocalModel : IIntentModel, IPairModel
+public sealed class LocalModel : IIntentModel, IPairModel, IWorkEvidence
 {
     public bool SupportsPairs { get; init; }
     private readonly Func<JsonElement,CancellationToken,Task<string>> infer;
@@ -43,6 +43,9 @@ public sealed class LocalModel : IIntentModel, IPairModel
             throw new JsonException("Invalid output size.");
         return result;
     }
+
+    public Task<string> ExtractAsync(string prompt,EvidenceInput[] input,CancellationToken ct) =>
+        Send(new { task="work",model=Version,promptVersion=prompt,instructions=WorkExtractor.Instructions,records=input },ct);
 
     public Task<string> AnalyzeAsync(string promptVersion,IReadOnlyList<Fragment> input,CancellationToken ct) =>
         Send(new {task="intent",model=Version,promptVersion,instructions=Instructions,fragments=input},ct);

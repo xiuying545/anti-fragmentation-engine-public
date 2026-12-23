@@ -2,6 +2,31 @@
 
 Pass null to skip inference. Optionally implement IIntentModel in process or construct [LocalModel](LocalModel.cs) with a version and a local function accepting JsonElement and CancellationToken and returning Task<string>. Keep processing local. The function must honor cancellation.
 
+## V3 work extraction
+
+With screening enabled LocalModel receives task `work` in the same process. It receives a
+versioned instruction, model, promptVersion and records with id, revision and numbered
+sentences (number, field, text). Rule labels are withheld. Keep the entire record together.
+Example output for a sentence whose original text is "Restore PDF" follows.
+
+```json
+[{"id":"S1","revision":1,"facts":[{"sentence":2,"role":"Restoration","quote":"Restore PDF"}]}]
+```
+
+Follow [EvidenceExtraction](EvidenceExtraction.cs) for the closed role list and exact prompt.
+Echo an empty facts array if there is no evidence. Only exact sentence matches under the
+correct ID and revision are accepted. A validated quote can still have an incorrect role.
+The report keeps model observations separate from local proposals. No inferred outcome
+is inserted into the graph. Optional pair review still requires IPairModel.
+
+BatchFragments defaults to four records in work mode. The input cap is budget minus
+reserve in serialized UTF-8 bytes for the records array, not a model token count.
+Allow additional space for instructions, wrapper and output. Configure a cancellation deadline
+in the host. Oversize input remains Partial for manual reading. Deferred, Failed,
+Rejected and Unknown are not clearance. Retry invalid entries once within the call limit.
+The cache includes model version, prompt version and serialized input. Change the model
+version if inference configuration changes. Never share a pipeline across access scopes.
+
 ## Intent
 
 Receive one object with task "intent", model, promptVersion, instructions and fragments. Each fragment has id, revision, field, offset and text. Echo the fragment start offset in UTF-16 code units. Return exactly one row per fragment. Use short verbatim quotes. A quote confirms provenance only. It does not verify the inference.

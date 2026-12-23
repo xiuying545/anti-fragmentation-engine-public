@@ -49,11 +49,11 @@ internal static class ScreeningChecks
         var r=await pipeline.AnalyzeAsync(view,probe,facts,policy:policy);
         var s=r.Screening!;
         var map=s.Routes.ToDictionary(x=>x.Id);
-        check(map["A"].Action=="Low" && map["C"].Action=="Low" && map["G"].Kind=="Uncertain","Local screening uses word boundaries");
-        check(map["B"].Kind=="Mixed" && map["I"].Action=="Batch","Conflicting declarations route to inference");
+        check(map["A"].Action=="Provisional" && map["C"].Action=="Provisional" && map["G"].Kind=="Uncertain","Local screening uses word boundaries");
+        check(map["B"].Kind=="Mixed" && map["I"].Action=="Review","Conflicting declarations route to inference");
         check(map["F"].Action=="Review" && r.RuleAlerts.Single().Code=="MD_ESTIMATE_OVER","Effort warning survives local classification");
         check(s.Pairs.Single() is {Score:25,A:"D",B:"E"} && map["E"].Action=="Group","Cross-group components, inclusive window");
-        check(probe.Calls.All(x=>x.Length<=2) && probe.Calls.SelectMany(x=>x).ToHashSet().SetEquals(["B","D","E","I"]),
+        check(probe.Calls.All(x=>x.Length<=2) && probe.Calls.SelectMany(x=>x).ToHashSet().SetEquals(["B","D","E"]),
             "Only selected visible records reach the model");
         var n=probe.Calls.Count;
         await pipeline.AnalyzeAsync(view,probe,facts,policy:policy);

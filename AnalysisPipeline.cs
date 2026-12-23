@@ -4,6 +4,7 @@ namespace AntiFragmentation;
 public sealed record ClassificationCheck(string Id,long Revision,string Field,string Quote,string Question);
 public sealed record Report(Graph Graph,Finding[] Findings,int Pending,int Rejected,string[] Sparse)
 {
+    public Extraction[] Extractions {get;init;}=[];
     public ScreeningResult? Screening { get; init; }
     public EffortAlert[] RuleAlerts { get; init; } = [];
     public RegistrationAlert[] RegistrationAlerts { get; init; } = [];
@@ -23,15 +24,16 @@ public sealed class AnalysisPipeline
         if (config!=null) screening=new(config);
         maxFragments=config?.BatchFragments??int.MaxValue;
     }
+    private readonly WorkExtractor extractor=new();
     private readonly IntentDiscovery discovery = new();
-    public void ClearCache() { discovery.Clear(); ClearComparisons(); }
+    public void ClearCache() { extractor.Clear(); discovery.Clear(); ClearComparisons(); }
 
     public async Task<Report> AnalyzeAsync(IndexView view,IIntentModel? model,
         IReadOnlyDictionary<string,Context> context,IEnumerable<Link>? links=null,
         Func<Fragment,int>? cost=null,int budget=4096,int reserve=512,int batchSize=24,
         string promptVersion="v1",CancellationToken ct=default,int pairBudget=12,ReviewPolicy? policy=null,
         ReviewHistory? history=null,IReadOnlyList<EvidenceReply>? evidence=null,
-        IReadOnlySet<string>? deepAnalyze=null)
+        IReadOnlySet<string>? deepAnalyze=null,int extractionCallLimit=32)
     {
         policy ??= new();
         policy.Validate();
@@ -53,10 +55,29 @@ public sealed class AnalysisPipeline
         var plan=screening?.Run(view,context,localLinks,policy,alerts,registrations,deepAnalyze,ct);
         var selected=plan?.Routes.Where(r=>r.Action is "Deep" or "Batch" or "Group")
             .Select(r=>r.Id).ToHashSet(StringComparer.Ordinal);
-        var batches = BatchPlanner.Pack(view,cost ?? (p=>System.Text.Json.JsonSerializer
-            .SerializeToUtf8Bytes(p).Length + 128),budget,reserve,Math.Min(batchSize,maxFragments),selected);
-        var analysis = model==null ? new Discovery([],batches.SelectMany(b=>b).ToArray(),[])
-            : await discovery.RunAsync(batches,model,promptVersion,ct);
+        if (extractionCallLimit<0 || budget<=reserve || reserve<0 || batchSize<1)
+            throw new ArgumentOutOfRangeException("Invalid inference budget");
+        Extraction[] extractions=[];
+        Discovery analysis;
+        if(plan!=null && model is IWorkEvidence local)
+        {
+            var inputs=plan.Routes.Where(r=>selected!.Contains(r.Id)).ToArray();
+            extractions=await extractor.Run(inputs,local,promptVersion,budget-reserve,
+                Math.Min(batchSize,maxFragments),extractionCallLimit,ct);
+            // Extractions carry evidence only. Never invent a shared outcome to populate the graph.
+            Fragment Stub(Extraction x)=>new(x.Id,x.Revision,"body",0,"");
+            analysis=new([],extractions.Where(x=>x.Status is "Deferred" or "Partial" or "Failed").Select(Stub).ToArray(),
+                extractions.Where(x=>x.Status=="Rejected").Select(Stub).ToArray());
+            var extracted=extractions.ToDictionary(x=>x.Id);
+            plan=plan with {Routes=plan.Routes.Select(r=>Reconcile(r,extracted.GetValueOrDefault(r.Id))).ToArray()};
+        }
+        else
+        {
+            var batches = BatchPlanner.Pack(view,cost ?? (p=>System.Text.Json.JsonSerializer
+                .SerializeToUtf8Bytes(p).Length + 128),budget,reserve,Math.Min(batchSize,maxFragments),selected);
+            analysis = model==null ? new Discovery([],batches.SelectMany(b=>b).ToArray(),[])
+                : await discovery.RunAsync(batches,model,promptVersion,ct);
+        }
         var graph = Relationships.Merge(view,analysis.Accepted,localLinks,ct:ct,policy:policy,context:context);
         graph = await Investigate(view,graph,analysis,model,promptVersion,pairBudget,context,policy.ThresholdMd,ct,plan);
         var byId = analysis.Accepted.ToLookup(h=>h.Id);
@@ -85,6 +106,16 @@ public sealed class AnalysisPipeline
             .ThenBy(h=>h.Offset).DistinctBy(h=>h.Id)
             .Select(h=>new ClassificationCheck(h.Id,h.Revision,h.Field,h.Quote,
                 "Which previously supported behavior does this repair restore?")).ToArray();
+        if(plan!=null)
+        {
+            var localChecks=plan.Routes.Where(r=>r.Reading!.Question!=null).Select(r=>{
+                var quote=r.Reading!.Evidence.LastOrDefault(p=>p.Role=="Excluded") ??
+                    r.Reading.Evidence.LastOrDefault(p=>r.Reading.Changes.Any(d=>d.Sentence==p.Number)) ??
+                    r.Reading.Evidence.LastOrDefault();
+                return new ClassificationCheck(r.Id,r.Revision,quote?.Field??"title",quote?.Text??"",r.Reading.Question!);
+            });
+            checks=localChecks.Concat(checks).DistinctBy(x=>x.Id).ToArray();
+        }
         var potential=ChainReview.Build(view,graph,findings,byId,context,policy,ct);
         // Additional records may uncover a missed set. Keep the original explanation when already present.
         var covered=findings.Concat(potential).Select(f=>JsonSerializer.Serialize(f.Proposal.Members)).ToHashSet();
@@ -97,6 +128,7 @@ public sealed class AnalysisPipeline
         }).ToArray();
         return new(graph,findings,analysis.Pending.Length,analysis.Rejected.Length,sparse)
         {
+            Extractions=extractions,
             Screening=plan,
             RuleAlerts=alerts,
             RegistrationAlerts=registrations,
@@ -105,6 +137,24 @@ public sealed class AnalysisPipeline
             PotentialGroups=potential
         };
     }
+    private static Route Reconcile(Route r,Extraction? result)
+    {
+        if(result==null) return r;
+        var reading=r.Reading!;
+        string? flag=result.Status=="Extracted"?null:"EXTRACTION_"+result.Status.ToUpperInvariant();
+        bool withdrawn=result.Facts.Any(f=>f.Role is "Excluded" or "Correction");
+        bool expansion=result.Facts.Any(f=>f.Role=="Expansion");
+        if(withdrawn) flag="CHECK_WITHDRAWAL";
+        else if(expansion && (reading.DeclaredKind=="Repair" || r.Kind=="Repair" || result.Facts.Any(f=>f.Role=="Restoration")))
+            flag="MODEL_CONFLICT";
+        if(flag==null) return r;
+        return r with {
+            Reasons=r.Reasons.Append(flag).Distinct().ToArray(),
+            Reading=reading with {Question=withdrawn?"Which changes are still in scope?":
+                reading.Question??"Can the originally supported behavior be verified?"}
+        };
+    }
+
     // Probe a bounded number of unlinked neighbors. A path is a question, never proof.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string,PairVerdict> comparisons = new();
     public void ClearComparisons() => comparisons.Clear();
@@ -167,6 +217,14 @@ public sealed class AnalysisPipeline
 
         var ranked=plan?.Pairs.Where(p=>p.Eligible).ToDictionary(p=>(p.A,p.B),p=>p.Score);
         var manual=plan?.Routes.Where(r=>r.Action=="Deep").Select(r=>r.Id).ToHashSet();
+        if(plan!=null)
+        {
+            var incomplete=plan.Routes.Where(r=>r.Reasons.Any(x=>x.StartsWith("EXTRACTION_",StringComparison.Ordinal) ||
+                x=="CHECK_WITHDRAWAL")).Select(r=>r.Id).ToHashSet();
+            manual!.ExceptWith(incomplete);
+            foreach(var key in ranked!.Keys.Where(k=>incomplete.Contains(k.A)||incomplete.Contains(k.B)).ToArray())
+                ranked.Remove(key);
+        }
         if (ranked!=null)
             foreach (var (a,b) in ranked.Keys)
                 edges.TryAdd((a,b),new(a,b,Relation.Uncertain,["screened"]));

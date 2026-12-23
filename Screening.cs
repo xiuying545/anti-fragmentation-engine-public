@@ -15,7 +15,10 @@ public record ScreeningConfig(string Version,int Minimum,int LinkMinimum,int Nei
 }
 
 public record CueHit(string Rule,string Field,string Term,string Kind,int Weight);
-public record Route(string Id,long Revision,string Kind,string Action,CueHit[] Hits,string[] Reasons);
+public record Route(string Id,long Revision,string Kind,string Action,CueHit[] Hits,string[] Reasons)
+{
+    public WorkReading? Reading {get;init;}
+}
 public record PairScore(string A,string B,int Score,bool Eligible,string[] Reasons);
 public record ScreeningResult(string Version,Route[] Routes,PairScore[] Pairs,string[] LimitedIds);
 public record Correction(string Version,string Id,long Revision,string CorrectedKind);
@@ -24,11 +27,11 @@ public record CueStats(string Rule,int Reviewed,int Disagreed)
     public decimal DisagreementRate => (decimal)Disagreed/Reviewed;
 }
 
-internal sealed class Screening
+internal sealed partial class Screening
 {
     private readonly ScreeningConfig c;
     private readonly (Cue Rule,Regex Pattern)[] patterns;
-    private static readonly string[] Kinds=["Repair","Enhancement","Feature","Maintenance","Configuration"];
+    private static readonly string[] Kinds=["Repair","Enhancement","Feature","Maintenance","Configuration","Investigation","Scope"];
     private static string Normalize(string s)=>Regex.Replace(s.Normalize(NormalizationForm.FormKC).ToLowerInvariant(),@"\s+"," ").Trim();
     public Screening(ScreeningConfig config)
     {
@@ -45,7 +48,7 @@ internal sealed class Screening
         patterns=c.Rules.Select(r=>(r,new Regex(string.Join("|",r.Terms.Select(t=>{
             var term=Normalize(t);
             return term.All(ch=>ch<128)?@"\b"+Regex.Escape(term)+@"\b":Regex.Escape(term);
-        })),RegexOptions.NonBacktracking|RegexOptions.CultureInvariant))).ToArray();
+        })),RegexOptions.CultureInvariant))).ToArray();
     }
 
     public ScreeningResult Run(IndexView view,IReadOnlyDictionary<string,Context> facts,Link[] links,
@@ -103,31 +106,11 @@ internal sealed class Screening
             ct.ThrowIfCancellationRequested();
             var item=row.Value;
             var id=item.Id;
-            var title=Normalize(item.Title);
-            var body=Normalize(item.Body);
-            var hits=new List<CueHit>();
-            foreach(var (rule,pattern) in patterns)
-            {
-                var match=rule.Field=="body"?System.Text.RegularExpressions.Match.Empty:pattern.Match(title);
-                var field="title";
-                if (!match.Success && rule.Field!="title") {match=pattern.Match(body);field="body";}
-                if (match.Success) hits.Add(new(rule.Id,field,match.Value,rule.Kind,rule.Weight));
-            }
-            var kinds=hits.GroupBy(h=>h.Kind).Where(g=>g.Sum(h=>h.Weight)>=c.Minimum)
-                .OrderByDescending(g=>g.Sum(h=>h.Weight)).Select(g=>g.Key).ToArray();
-            var conflict=(kinds.Contains("Repair") || facts.GetValueOrDefault(id)?.DeclaredRepair==true)
-                && (kinds.Contains("Feature") || kinds.Contains("Enhancement"));
-            var kind=conflict?"Mixed":kinds.FirstOrDefault()??"Uncertain";
             var why=reasons[id].Distinct().ToList();
-            if (conflict) why.Add("CLASSIFICATION_CONFLICT");
             if (limited.Contains(id)) why.Add("LIMITED_NEIGHBORS");
             if (related.Contains(id)) why.Add("RELATED_SCORE");
             if (requested?.Contains(id)==true) why.Add("MANUAL");
-            var uncertainRisk=kind=="Uncertain" && (why.Contains("POSSIBLE_DUPLICATE") ||
-                why.Any(x=>x.EndsWith("_POTENTIAL_OVER",StringComparison.Ordinal)));
-            var action=why.Contains("MANUAL")?"Deep":related.Contains(id)?"Group":conflict || uncertainRisk?"Batch":
-                why.Count>0?"Review":kind is "Repair" or "Maintenance"?"Low":"Local";
-            routes.Add(new(id,row.Revision,kind,action,hits.ToArray(),why.ToArray()));
+            routes.Add(Read(row,facts.GetValueOrDefault(id),why,ct));
         }
         return new(c.Version,routes.ToArray(),pairs,limited.Order(StringComparer.Ordinal).ToArray());
     }
@@ -137,7 +120,7 @@ internal sealed class Screening
         var labels=corrections.Where(x=>x.Version==report.Version && Kinds.Contains(x.CorrectedKind))
             .GroupBy(x=>(x.Id,x.Revision)).ToDictionary(g=>g.Key,g=>g.Last().CorrectedKind);
         return report.Routes.Where(r=>labels.ContainsKey((r.Id,r.Revision)))
-            .SelectMany(r=>r.Hits.Select(h=>(h.Rule,Wrong:h.Kind!=labels[(r.Id,r.Revision)])))
+            .SelectMany(r=>r.Hits.DistinctBy(h=>h.Rule).Select(h=>(h.Rule,Wrong:h.Kind!=labels[(r.Id,r.Revision)])))
             .GroupBy(x=>x.Rule).Select(g=>new CueStats(g.Key,g.Count(),g.Count(x=>x.Wrong))).ToArray();
     }
 }

@@ -11,42 +11,48 @@ dotnet run --project Engine.csproj -c Release --no-build
 
 The console harness uses synthetic records, an in-memory function and temporary state files. It needs no third-party packages, external model, credentials or database.
 
-## Selective local inference
+## V3 · Read the change before comparing records
 
-Use `new AnalysisPipeline(ScreeningConfig.Load())` to enable screening.
-The parameterless constructor evaluates the full snapshot for baseline comparisons.
-Keep [screening.json](screening.json) beside the executable or pass a local path to Load.
-Increment Version when changing weights. Recreate the pipeline after changes.
-
-1. Run effort and registration rules on all visible items. Always display both alert lists.
-2. Inspect `report.Screening.Routes` for matched fields, normalized terms, weights and reasons.
-   Each rule votes once. Repair plus introduction or modification is Mixed.
-   A declared repair can also conflict. The labels are heuristic. Negation and context need review.
-3. Low and Local skip inference. Review means a local warning. Batch covers classification
-   conflicts and uncertain potential duplicates or potential overages. Group selects records
-   with eligible pairs. A manual Deep request overrides routing for visible records.
-4. Inspect `report.Screening.Pairs` for scores. Only explicit links and bounded shared keys
-   generate candidates. Time contributes only after a match. Team and project contribute zero.
-   The recent window uses ReviewPolicy.ConcentrationDays. Inspect LimitedIds for truncation.
-   Pair scores prioritize comparison and never establish a finding alone.
-5. Pass null for offline rules. With a local model the batch limit counts fragments.
-   Pair comparisons require IPairModel and use the existing pairBudget and evidence checks.
-   Select both records for manual pair review of an existing edge. Without additional
-   evidence unrelated titles may be missed. Sample skipped records periodically.
+Use `new AnalysisPipeline(ScreeningConfig.Load())` to enable V3. Copy
+[screening.json](screening.json) with the application. The project already does this on build.
+The parameterless constructor keeps the full analysis baseline for measurement.
 
 ```csharp
-var settings = ScreeningConfig.Load();
-var engine = new AnalysisPipeline(settings);
-var result = await engine.AnalyzeAsync(view, model, context, links,
-    policy:new ReviewPolicy(ThresholdMd:10), deepAnalyze:new HashSet<string>{"A"});
-var stats = AnalysisPipeline.Feedback(result.Screening!, corrections);
+var engine = new AnalysisPipeline(ScreeningConfig.Load());
+var report = await engine.AnalyzeAsync(view, null, context, policy: new ReviewPolicy(10));
+foreach (var route in report.Screening!.Routes)
+    Console.WriteLine($"{route.Id} {route.Kind} {route.Action} {route.Reading?.Question}");
 ```
 
-The threshold is illustrative. Supply your own limits. Store corrections locally in the host,
-oldest first, scoped to the same authorized snapshot. Use one concrete category per correction.
-Latest matching revision and version wins. Disagreement measures cue disagreement with reviewed
-labels only. No automatic tuning or training occurs. See [checks](ScreeningChecks.cs).
-Keep one pipeline per access scope and clear caches on revocation.
+The limit is illustrative. Supply comparable estimates and an appropriate policy.
+Pass Context.DeclaredKind as Repair, Feature, Maintenance, Enhancement, Configuration or
+Investigation. DeclaredRepair also accepts the existing boolean signal.
+
+1. [WorkReading](WorkReading.cs) evaluates the title and the entire description separately.
+   Route.Reading keeps source passages with UTF-16 offsets, proposed changes, title and body
+   categories, and one clarification question. A change is a rule hypothesis, not a verified fact.
+   A weak repair verb and an expected result alone cannot establish previous support.
+   Distinct clauses can carry different changes. Check exclusions and NeedsConfirmation before
+   relying on the change list. Roles and conditions require human confirmation.
+2. Show RuleAlerts, RegistrationAlerts and ClassificationChecks independently of Findings.
+   Review routes flag local concerns including conflicting declarations and scope changes.
+   Provisional means title-only evidence. Clarify indicates insufficient context. Low and
+   Local skip optional inference. Continue indexing all authorized records regardless of route.
+3. Batch selects ambiguous work. Group routes eligible pairs. Deep requests manual analysis
+   via deepAnalyze. Time alone cannot create a pair. Inspect Screening.LimitedIds for truncation.
+   Pair scores prioritize comparisons and never prove that work belongs together.
+4. For in-process evidence extraction pass a LocalModel implementing the [work contract](intent.md).
+   Set extractionCallLimit to bound calls including retries. Pair inference has a separate
+   pairBudget. For deterministic offline use, pass null. A plain IIntentModel without
+   IWorkEvidence uses fragment inference. Select the correct adapter when comparing results.
+5. Pass chronological corrections to AnalysisPipeline.Feedback(report.Screening!, corrections).
+   Persist them in the authorized host. Version rules when changing weights and recreate the
+   pipeline. Clear caches on revocation and use a separate instance per scope. Feedback does
+   not modify rules or train a model.
+
+Run [the V3 checks](WorkReadingChecks.cs) before rollout. Negation, reference resolution,
+abbreviations and multilingual text remain heuristic. Audit a sample of skipped records.
+Measure accuracy and inference cost on labeled examples before changing thresholds.
 
 ## Start here
 
