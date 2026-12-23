@@ -30,3 +30,4 @@ await ReasoningChecks.Run(Check);
 await RegressionChecks.Run(Check);
 await EffortRuleChecks.Run(Check);
 await RegistrationChecks.Run(Check);
+await ScreeningChecks.Run(Check);

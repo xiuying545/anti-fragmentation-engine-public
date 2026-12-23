@@ -4,6 +4,7 @@ namespace AntiFragmentation;
 public sealed record ClassificationCheck(string Id,long Revision,string Field,string Quote,string Question);
 public sealed record Report(Graph Graph,Finding[] Findings,int Pending,int Rejected,string[] Sparse)
 {
+    public ScreeningResult? Screening { get; init; }
     public EffortAlert[] RuleAlerts { get; init; } = [];
     public RegistrationAlert[] RegistrationAlerts { get; init; } = [];
     public ReviewAnalysis[] Reviews { get; init; } = [];
@@ -13,6 +14,15 @@ public sealed record Report(Graph Graph,Finding[] Findings,int Pending,int Rejec
 
 public sealed class AnalysisPipeline
 {
+    public static CueStats[] Feedback(ScreeningResult report,IEnumerable<Correction> corrections)
+        => Screening.Feedback(report,corrections);
+    private readonly Screening? screening;
+    private readonly int maxFragments;
+    public AnalysisPipeline(ScreeningConfig? config=null)
+    {
+        if (config!=null) screening=new(config);
+        maxFragments=config?.BatchFragments??int.MaxValue;
+    }
     private readonly IntentDiscovery discovery = new();
     public void ClearCache() { discovery.Clear(); ClearComparisons(); }
 
@@ -20,7 +30,8 @@ public sealed class AnalysisPipeline
         IReadOnlyDictionary<string,Context> context,IEnumerable<Link>? links=null,
         Func<Fragment,int>? cost=null,int budget=4096,int reserve=512,int batchSize=24,
         string promptVersion="v1",CancellationToken ct=default,int pairBudget=12,ReviewPolicy? policy=null,
-        ReviewHistory? history=null,IReadOnlyList<EvidenceReply>? evidence=null)
+        ReviewHistory? history=null,IReadOnlyList<EvidenceReply>? evidence=null,
+        IReadOnlySet<string>? deepAnalyze=null)
     {
         policy ??= new();
         policy.Validate();
@@ -38,12 +49,16 @@ public sealed class AnalysisPipeline
             Outcome=EffortRules.Reference(x.Value.Outcome),
             AcceptanceRef=EffortRules.Reference(x.Value.AcceptanceRef)
         },StringComparer.Ordinal);
+        var localLinks=links?.ToArray()??[];
+        var plan=screening?.Run(view,context,localLinks,policy,alerts,registrations,deepAnalyze,ct);
+        var selected=plan?.Routes.Where(r=>r.Action is "Deep" or "Batch" or "Group")
+            .Select(r=>r.Id).ToHashSet(StringComparer.Ordinal);
         var batches = BatchPlanner.Pack(view,cost ?? (p=>System.Text.Json.JsonSerializer
-            .SerializeToUtf8Bytes(p).Length + 128),budget,reserve,batchSize);
+            .SerializeToUtf8Bytes(p).Length + 128),budget,reserve,Math.Min(batchSize,maxFragments),selected);
         var analysis = model==null ? new Discovery([],batches.SelectMany(b=>b).ToArray(),[])
             : await discovery.RunAsync(batches,model,promptVersion,ct);
-        var graph = Relationships.Merge(view,analysis.Accepted,links,ct:ct,policy:policy,context:context);
-        graph = await Investigate(view,graph,analysis,model,promptVersion,pairBudget,context,policy?.ThresholdMd,ct);
+        var graph = Relationships.Merge(view,analysis.Accepted,localLinks,ct:ct,policy:policy,context:context);
+        graph = await Investigate(view,graph,analysis,model,promptVersion,pairBudget,context,policy.ThresholdMd,ct,plan);
         var byId = analysis.Accepted.ToLookup(h=>h.Id);
         // All signals for the same pair already live on its edge. Pick one presentation.
         static int Rank(string signal) => signal.Split('/',2)[0] switch
@@ -82,6 +97,7 @@ public sealed class AnalysisPipeline
         }).ToArray();
         return new(graph,findings,analysis.Pending.Length,analysis.Rejected.Length,sparse)
         {
+            Screening=plan,
             RuleAlerts=alerts,
             RegistrationAlerts=registrations,
             Reviews=reviews,
@@ -95,7 +111,7 @@ public sealed class AnalysisPipeline
 
     internal async Task<Graph> Investigate(IndexView view,Graph graph,Discovery discovery,
         IIntentModel? model,string prompt,int budget,IReadOnlyDictionary<string,Context> facts,
-        decimal? threshold,CancellationToken ct)
+        decimal? threshold,CancellationToken ct,ScreeningResult? plan=null)
     {
         var limited = (graph.LimitedIds ?? []).Concat(discovery.Pending.Select(p=>p.Id))
             .Concat(discovery.Rejected.Select(p=>p.Id)).ToHashSet(StringComparer.Ordinal);
@@ -149,8 +165,17 @@ public sealed class AnalysisPipeline
             facts.TryGetValue(e.B,out var b) && !b.IsRollup && b.EstimateMd is decimal y &&
             x>0 && y>0 && x<limit && y<limit && x>limit-y;
 
-        var candidates=edges.Values.Where(e=>e.Relation is not (Relation.Unrelated or Relation.Dependency or Relation.Duplicate))
-            .OrderBy(Priority).ThenByDescending(CombinedRisk)
+        var ranked=plan?.Pairs.Where(p=>p.Eligible).ToDictionary(p=>(p.A,p.B),p=>p.Score);
+        var manual=plan?.Routes.Where(r=>r.Action=="Deep").Select(r=>r.Id).ToHashSet();
+        if (ranked!=null)
+            foreach (var (a,b) in ranked.Keys)
+                edges.TryAdd((a,b),new(a,b,Relation.Uncertain,["screened"]));
+        var candidates=edges.Values
+            .Where(e=>ranked==null || ranked.ContainsKey((e.A,e.B)) ||
+                manual!.Contains(e.A) && manual.Contains(e.B) && !e.Signals.Contains("conflict"))
+            .Where(e=>e.Relation is not (Relation.Unrelated or Relation.Dependency or Relation.Duplicate))
+            .OrderByDescending(e=>ranked?.GetValueOrDefault((e.A,e.B))??0)
+            .ThenBy(Priority).ThenByDescending(CombinedRisk)
             .ThenBy(e=>e.A,StringComparer.Ordinal).ThenBy(e=>e.B,StringComparer.Ordinal).ToArray();
         foreach (var edge in candidates)
         {

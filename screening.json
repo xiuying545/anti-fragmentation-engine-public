@@ -1,0 +1,24 @@
+{
+  "Version": "2.0",
+  "Minimum": 3,
+  "LinkMinimum": 25,
+  "Neighbors": 8,
+  "BatchFragments": 16,
+  "Parent": 30,
+  "Reference": 40,
+  "Dependency": 35,
+  "Capability": 20,
+  "Component": 20,
+  "Part": 25,
+  "Recent": 5,
+  "Rules": [
+    {"Id":"restore","Kind":"Repair","Field":"any","Weight":3,"Terms":["fix","fixes","fixed","bugfix","resolve","repair","restore","修复"]},
+    {"Id":"failure","Kind":"Repair","Field":"any","Weight":5,"Terms":["incorrect","broken","unable to","previously working","regression","crashes","error","无法"]},
+    {"Id":"observed","Kind":"Repair","Field":"body","Weight":4,"Terms":["actual result","expected result"]},
+    {"Id":"new","Kind":"Feature","Field":"any","Weight":6,"Terms":["introduce","introducing","new requirement","add new","new functionality","additional capability","support new","新增"]},
+    {"Id":"implement","Kind":"Feature","Field":"title","Weight":3,"Terms":["implement","create","enable"]},
+    {"Id":"change","Kind":"Enhancement","Field":"any","Weight":4,"Terms":["extend","improve","enhance","modify","扩展"]},
+    {"Id":"maintain","Kind":"Maintenance","Field":"any","Weight":5,"Terms":["upgrade dependency","rotate certificate","cleanup","patch dependency"]},
+    {"Id":"settings","Kind":"Configuration","Field":"any","Weight":4,"Terms":["configure","configuration","parameter","mapping"]}
+  ]
+}

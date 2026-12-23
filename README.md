@@ -11,6 +11,43 @@ dotnet run --project Engine.csproj -c Release --no-build
 
 The console harness uses synthetic records, an in-memory function and temporary state files. It needs no third-party packages, external model, credentials or database.
 
+## Selective local inference
+
+Use `new AnalysisPipeline(ScreeningConfig.Load())` to enable screening.
+The parameterless constructor evaluates the full snapshot for baseline comparisons.
+Keep [screening.json](screening.json) beside the executable or pass a local path to Load.
+Increment Version when changing weights. Recreate the pipeline after changes.
+
+1. Run effort and registration rules on all visible items. Always display both alert lists.
+2. Inspect `report.Screening.Routes` for matched fields, normalized terms, weights and reasons.
+   Each rule votes once. Repair plus introduction or modification is Mixed.
+   A declared repair can also conflict. The labels are heuristic. Negation and context need review.
+3. Low and Local skip inference. Review means a local warning. Batch covers classification
+   conflicts and uncertain potential duplicates or potential overages. Group selects records
+   with eligible pairs. A manual Deep request overrides routing for visible records.
+4. Inspect `report.Screening.Pairs` for scores. Only explicit links and bounded shared keys
+   generate candidates. Time contributes only after a match. Team and project contribute zero.
+   The recent window uses ReviewPolicy.ConcentrationDays. Inspect LimitedIds for truncation.
+   Pair scores prioritize comparison and never establish a finding alone.
+5. Pass null for offline rules. With a local model the batch limit counts fragments.
+   Pair comparisons require IPairModel and use the existing pairBudget and evidence checks.
+   Select both records for manual pair review of an existing edge. Without additional
+   evidence unrelated titles may be missed. Sample skipped records periodically.
+
+```csharp
+var settings = ScreeningConfig.Load();
+var engine = new AnalysisPipeline(settings);
+var result = await engine.AnalyzeAsync(view, model, context, links,
+    policy:new ReviewPolicy(ThresholdMd:10), deepAnalyze:new HashSet<string>{"A"});
+var stats = AnalysisPipeline.Feedback(result.Screening!, corrections);
+```
+
+The threshold is illustrative. Supply your own limits. Store corrections locally in the host,
+oldest first, scoped to the same authorized snapshot. Use one concrete category per correction.
+Latest matching revision and version wins. Disagreement measures cue disagreement with reviewed
+labels only. No automatic tuning or training occurs. See [checks](ScreeningChecks.cs).
+Keep one pipeline per access scope and clear caches on revocation.
+
 ## Start here
 
 - [Phase map and source files](ROADMAP.md) · [Agent execution guide](execute.md)
@@ -27,7 +64,7 @@ var index = new IncrementalIndex("observatory", 1);
 index.Apply(new(new Item("A", "Optics", now, "Plan exposures", Anchor:"sky-27"), 1, true));
 index.Apply(new(new Item("B", "Compute", now, "Align tiles", Anchor:"sky-27"), 1, true));
 var view = index.Freeze(now);
-var pipeline = new AnalysisPipeline();
+var pipeline = new AnalysisPipeline(ScreeningConfig.Load());
 var report = await pipeline.AnalyzeAsync(view, null, new Dictionary<string,Context>());
 foreach (var finding in report.Findings)
     Console.WriteLine($"{finding.Proposal.Signal} / {finding.Priority}");

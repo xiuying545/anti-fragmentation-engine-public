@@ -18,12 +18,12 @@ public static class BatchPlanner
 {
     // Cost function must include per-fragment serialization and expected response cost.
     public static IEnumerable<Fragment[]> Pack(IndexView view, Func<Fragment,int> cost,
-        int budget = 4096,int reserve = 512,int maxItems = 24)
+        int budget = 4096,int reserve = 512,int maxItems = 24,IReadOnlySet<string>? selected=null)
     {
         if (reserve < 0 || budget <= reserve || maxItems < 1) throw new ArgumentOutOfRangeException();
         int available = budget-reserve, remaining = available;
         var batch = new List<Fragment>();
-        foreach (var row in view.Items.Values.OrderBy(v => v.Value.Id,StringComparer.Ordinal))
+        foreach (var row in view.Items.Values.Where(r=>selected==null || selected.Contains(r.Value.Id)).OrderBy(v => v.Value.Id,StringComparer.Ordinal))
         foreach (var (field,text) in new[]{("title",row.Value.Title),("body",row.Value.Body)})
         {
             if (string.IsNullOrWhiteSpace(text)) continue;

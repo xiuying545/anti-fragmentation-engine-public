@@ -14,6 +14,13 @@ public static class RegistrationRules
         RegexOptions.NonBacktracking);
     private static string Clean(string value) =>
         Spaces.Replace(value.Normalize(NormalizationForm.FormKC).Trim().ToLowerInvariant()," ");
+    internal static (string Stem,string Variant,bool Numbered)? Component(string title)
+    {
+        var m=Suffix.Match(Clean(title));
+        if (!m.Success || m.Groups[1].Value.Count(char.IsLetterOrDigit)<8) return null;
+        var variant=m.Groups[2].Value.Replace(" ","").Replace("#","");
+        return (m.Groups[1].Value,variant=="db"?"database":variant,char.IsDigit(variant[^1]));
+    }
     private static bool IsTemplate(string body) =>
         body.Contains("fill in the following") || body.Contains("complete the following fields") ||
         body.Contains("replace this text") || body.Contains("请填写以下") ||
@@ -50,12 +57,7 @@ public static class RegistrationRules
                 Add("Sparse",row.Title);
             if (!template && row.Body.Length>=40 && row.Body.Count(char.IsLetterOrDigit)>=24)
                 Add("Description",row.Body);
-            var suffix=Suffix.Match(row.Title);
-            if (suffix.Success && suffix.Groups[1].Value.Count(char.IsLetterOrDigit)>=8)
-            {
-                var variant=suffix.Groups[2].Value.Replace(" ","").Replace("#","");
-                Add("Title",suffix.Groups[1].Value,variant=="db"?"database":variant);
-            }
+            if (Component(row.Title) is {} part) Add("Title",part.Stem,part.Variant);
         }
         var result=new Dictionary<string,RegistrationAlert>(StringComparer.Ordinal);
         foreach (var ((kind,key),hits) in buckets)
